@@ -251,6 +251,8 @@ static void hello(unsigned peer) {
     sp_message_bytes(&m, SP_K_DEVICE, identity.self);
     sp_message_bytes(&m, SP_K_PLANT, identity.plant);
     sp_message_set(&m, SP_K_FLAGS, identity.hub ? 0 : (sp_board_capabilities() | 32 | 16u | 64u));
+    if (!identity.hub)
+        sp_message_set(&m, SP_K_DEADLINE, SP_TELEMETRY_MS); /* HELLO: planned STATE interval */
     sp_message_set(&m, SP_K_REVISION, 1); /* hardware descriptor version */
     sp_message_set(&m, SP_K_RPC, SP_FIRMWARE_NUMBER);
     (void)sp_radio_send(peer, &m);

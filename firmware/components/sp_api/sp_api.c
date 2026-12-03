@@ -365,6 +365,7 @@ void sp_api_receive(sp_api_t *a, unsigned peer, uint32_t boot, const sp_message_
         n->hardware_known = false;
         n->hardware_flags = 0;
         memset(n->have_sensor, 0, sizeof(n->have_sensor));
+        n->report_interval_ms = 0;
         n->boot = boot;
     }
     unsigned kind = m->value[0];
@@ -373,6 +374,9 @@ void sp_api_receive(sp_api_t *a, unsigned peer, uint32_t boot, const sp_message_
                             sp_message_has(m, SP_K_RPC) && m->value[SP_K_RPC] <= 0xffffff;
         n->hardware_flags = n->hardware_known ? (uint32_t)m->value[SP_K_FLAGS] : 0;
         n->firmware_number = n->hardware_known ? (uint32_t)m->value[SP_K_RPC] : 0;
+        uint64_t interval = m->value[SP_K_DEADLINE];
+        n->report_interval_ms = n->hardware_known && sp_message_has(m, SP_K_DEADLINE) &&
+                                interval >= 1000 && interval <= 86400000 ? (uint32_t)interval : 0;
         if (!n->have_plant) {
             memcpy(n->plant.plant, m->bytes[3], 16);
             n->plant.version = 3;
@@ -656,6 +660,10 @@ void sp_api_handle(sp_api_t *a, const sp_api_request_t *r) {
                 cJSON_AddNullToObject(row, "plant_id");
             cJSON_AddBoolToObject(row, "online", sp_registry_online(&n->registry, a->now));
             uint64_t age = a->now - n->registry.received_ms;
+            if (n->report_interval_ms && n->registry.have_state) {
+                num(row, "report_interval_ms", n->report_interval_ms);
+                num(row, "report_age_ms", age);
+            }
             stamp(row, "last_seen_at", n->registry.have_state && a->utc > age ? a->utc - age : 0);
             cJSON_AddItemToArray(arr, row);
         }

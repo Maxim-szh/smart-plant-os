@@ -8,6 +8,24 @@
  const modules=setup?[['api.js','SPApi'],['care.js','SPDrafts'],['updates.js','SmartPlantUpdates'],['network.js','SPWifi'],['setup.js',null]]:[
   ['api.js','SPApi'],['care.js','SPDrafts'],['plant-data.js','SPPlantData'],['plants.js','SPPlants'],['views.js','SPViews'],['network.js','SPWifi'],['system.js','SmartPlantSystem'],['updates.js','SmartPlantUpdates'],['garden.js','SPGarden'],['home.js','SPHome'],['pairing.js','SmartPlantConnect'],['app.js','SmartPlantApp']
  ];
+ // These dialogs are opened by the user. Keep their scripts off the garden startup path.
+ if(!setup){
+  for(const name of ['SmartPlantUpdates','SmartPlantConnect']){
+   const index=modules.findIndex(([,exported])=>exported===name);
+   const [file]=modules.splice(index,1)[0];
+   let pending;
+   const proxy={open:async(...args)=>{
+    if(pending)return pending;
+    pending=(async()=>{
+     await load(file,name);
+     if(window[name]===proxy)throw Error('Раздел не загрузился');
+     return window[name].open(...args);
+    })().catch(()=>{window.alert('Не удалось открыть раздел. Попробуйте ещё раз.');}).finally(()=>{pending=null;});
+    return pending;
+   }};
+   window[name]=proxy;
+  }
+ }
  function load(file,exported){return new Promise((resolve,reject)=>{
   const script=document.createElement('script');script.src='/'+file;script.async=false;
   const timer=setTimeout(()=>finish(new Error('Загрузка приложения заняла слишком много времени.')),10000);
