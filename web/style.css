@@ -611,3 +611,5 @@ body[data-mode=live] .technical-details>summary{min-height:44px;align-content:ce
  body[data-mode=live] .garden-summary-panel[data-summary=tasks]{grid-column:auto}
  body[data-mode=live] .garden-summary-item{grid-template-columns:minmax(0,1fr) auto}
 }
+
+.care-axis{display:block;width:100%;height:auto;max-height:24px}

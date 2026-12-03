@@ -38,6 +38,7 @@ typedef struct {
         uint32_t free_heap, min_heap, rx_valid, rx_auth, tx_timeouts;
         uint64_t uptime_ms, received_ms;
     } health;
+    uint32_t report_interval_ms;
     uint32_t boot, hardware_flags, firmware_number;
     bool hardware_known, have_rssi;
     int8_t rssi;

@@ -39,7 +39,11 @@ const age=ms=>ms<2000?'только что':ms<60000?`${Math.floor(ms/1000)} с 
 function notify(text){$('#live').textContent=text;$('#app-notice').textContent=text;}
 function artwork(){return `<div class="arch" aria-hidden="true"><svg width="110" height="155" viewBox="0 0 110 155"><path d="M55 107V42" stroke="var(--leaf-lo)" stroke-width="4"/><path d="M54 77C22 77 20 52 26 42C50 43 58 55 54 77Z" fill="var(--leaf-hi)"/><path d="M56 61C85 59 94 35 85 26C62 29 53 42 56 61Z" fill="var(--leaf-lo)"/><path d="M33 102H77L71 145H39Z" fill="var(--pot)"/><ellipse cx="55" cy="102" rx="23" ry="7" fill="var(--dirt)"/></svg></div>`;}
 function nodeRecord(id){return R.records.get(id)||{};}
-function nodeLink(n){const rec=nodeRecord(n.device_id);if(!R.authorized||R.error)return 'Связь не проверена';if(!n.online)return 'Нет связи';return rec.error?'Связь не проверена':'На связи';}
+function nodeLink(n){const rec=nodeRecord(n.device_id);if(!R.authorized||R.error)return 'Связь не проверена';if(!n.online){
+ const interval=n.report_interval_ms,age=n.report_age_ms;
+ if(interval>0&&Number.isFinite(age)&&age<interval*3)return age<=interval?'До следующего сеанса':'Ждём следующий сеанс';
+ return 'Нет связи';
+ }return rec.error?'Связь не проверена':'На связи';}
 function soilReading(n){const s=nodeRecord(n.device_id).state?.soil;if(!s)return {value:'—',label:n.online?'Ожидаем измерение':'Нет связи',stale:true};const v=s.soil_index_pct??s.last_index_pct,confirmed=n.online&&!R.error&&!nodeRecord(n.device_id).error;return {value:v===null||v===undefined?'—':`${Math.round(v)}%`,label:(!confirmed?'Последнее измерение · ':'')+(quality[s.quality]||s.quality),stale:!confirmed||s.quality!=='ok'};}
 let lastNav='';
 function nav(){const items=[['garden','leaf','Растения'],['diary','book','Дневник'],['care','care','Уход'],['events','list','События'],['settings','gear','Настройки']];const current=R.view==='detail'?'garden':R.view;const html=items.map(([key,i,label])=>`<button data-action="nav" data-view="${key}" ${current===key?'aria-current="page"':''}>${ic(i,24)}<span>${label}</span></button>`).join('');if(lastNav===html)return;lastNav=html;$('#tabbar').innerHTML=html;$('#rail').innerHTML=`<div class="logo brand"><i></i></div>`+html;}
@@ -99,6 +103,7 @@ async function refreshCycle(background){R.refreshing=true;const epoch=authEpoch;
   const priority=[...R.nodes].sort((a,b)=>Number(b.device_id===R.selected)-Number(a.device_id===R.selected));
   for(const n of priority){if(epoch!==authEpoch)return;const rec=nodeRecord(n.device_id);
    // History belongs to Hub and must remain readable when live C3 telemetry is unavailable.
+   if(n.device_id===R.selected&&['detail','care'].includes(R.view))await window.SPGarden.loadEntries().catch(()=>{});
    if(R.view==='events'||R.view==='detail'&&R.detailTab==='hist')await refreshEvents(n,rec,epoch);
    if(epoch!==authEpoch)return;try{
    const state=await API.request(`/nodes/${n.device_id}/state`);if(epoch!==authEpoch)return;rec.state=state;rec.stateAt=Date.now();rec.error='';R.records.set(n.device_id,rec);render(true);
@@ -144,7 +149,9 @@ setInterval(updateCalibration,500);
 async function completeSetup(){const n=R.nodes.find(n=>n.device_id===R.selected);if(!n)return;await mutate(async()=>{const m=await API.request(`/nodes/${n.device_id}/plant`);await API.request(`/nodes/${n.device_id}/plant`,'PUT',{...m,setup_stage:3});$('#sheet').close();await refresh();});}
 async function saveCalibration(){const c=R.calibration,n=R.nodes.find(n=>n.device_id===c?.device);if(!n?.online||c.blocked||c.dry===null||c.wet===null||Math.abs(c.dry-c.wet)<200)return;
  await mutate(async()=>{const root=$('#sheet .sheet'),button=$('[data-action=save-calibration]');window.SPDrafts.pending(root,true);button.disabled=true;
-  try{await API.request(`/nodes/${n.device_id}/config`,'PUT',{...c.config,soil_calibration:{dry_raw:c.dry,wet_raw:c.wet}},c.config.revision);window.SPDrafts.clean($('#sheet'));window.SPDrafts.forget(root);R.calibration=null;sheetMessage('Калибровка сохранена и подтверждена контроллером C3');for(const type of ['dry','wet'])$('[data-action=capture-'+type+']').disabled=true;await refresh();}
+  try{await API.request(`/nodes/${n.device_id}/config`,'PUT',{...c.config,soil_calibration:{dry_raw:c.dry,wet_raw:c.wet}},c.config.revision);window.SPDrafts.clean($('#sheet'));window.SPDrafts.forget(root);R.calibration=null;let result='Калибровка сохранена и подтверждена контроллером C3';
+  try{await window.SPGarden.recordCalibration(n.plant_id);}catch{result+=' · Проверьте отметку в дневнике';}
+  sheetMessage(result);for(const type of ['dry','wet'])$('[data-action=capture-'+type+']').disabled=true;await refresh();}
   catch(e){c.blocked=e.status===409||e.uncertain;sheetMessage(e.status===409?'Настройки уже изменены в другом окне. Точки оставлены здесь. Закройте калибровку и загрузите актуальные настройки перед повтором.':API.message(e)+(e.uncertain?' Результат неизвестен. Сначала проверьте настройки, повторной отправки не будет.':''));}
   finally{window.SPDrafts.pending(root,false);updateCalibration();}
  });
@@ -168,6 +175,7 @@ render();refresh();}
  if(a==='care-panel'&&['smart','manual','schedule','program'].includes(b.dataset.panel)){R.carePanel=b.dataset.panel;render();}
  if(a==='integrations')sheet('Интеграции',`<p class="live-help">Подключённых интеграций пока нет. Поддержка Home Assistant и внешнего хранения запланирована.</p><p class="note">Когда интеграции появятся, их можно будет подключить здесь.</p>`);
  if(a==='profile')plantProfile(false,b.dataset.growth);
+ if(a==='water-note'){const p=R.catalog.find(p=>p.plant_id===b.dataset.plant);if(p)window.SPGarden.quick(p.plant_id,p.name,'water');}
  if(a==='diary'){const p=R.catalog.find(p=>p.plant_id===b.dataset.plant);if(p)window.SPGarden?.diary(p.plant_id,p.name);}
  if(a==='controller')controllerPanel(b.dataset.plant);
  if(a==='readiness')plantReadiness();if(a==='firmware-compatibility')firmwarePanel();
