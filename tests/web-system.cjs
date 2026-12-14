@@ -1,7 +1,7 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({headless:true});try{
  const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- const id='spo-010203040506',plant='01020304-0506-4008-800a-0b0c0d0e0f10';let name='Монстера',room='Гостиная',scans=0,recoveries=0,restores=0,scanReads=0,demo=false,demoApi=0,hubUnavailable=false,eventRows=[],configWrites=0;
+ const id='spo-010203040506',plant='01020304-0506-4008-800a-0b0c0d0e0f10';let name='Монстера',room='Гостиная',scans=0,recoveries=0,restores=0,scanReads=0,demo=false,demoApi=0,hubUnavailable=false,eventRows=[],configWrites=0,pump=false;
  const diagnostics=JSON.parse(fs.readFileSync('spec/system/v1/examples/Diagnostics.json'));diagnostics.devices=[{device_id:id,online:true,last_telemetry_age_ms:10,firmware_version:'0.3.0',rssi_dbm:-45,rssi_age_ms:10,health:null}];
  const file={format:'smartplantos.settings',format_version:1,plants:[{plant_id:plant,name:'Фикус',room:'Кухня',species_id:null}]};
  await page.route('**/*',async route=>{const req=route.request(),u=new URL(req.url()),p=u.pathname;const asset=p==='/'?'index.html':p.slice(1);
@@ -14,7 +14,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   if(p==='/api/v1/nodes'&&hubUnavailable)return route.abort('connectionreset');
   if(p==='/api/v1/nodes')data={schema_version:1,nodes:[{device_id:id,plant_id:plant,display_name:name,room,setup_stage:0,online:true,last_seen_at:null}]};
   else if(p==='/api/v1/plants')data={schema_version:1,plants:[{plant_id:plant,device_id:id,name,room,species_id:null,revision:0,setup_stage:0}]};
-  else if(p.endsWith('/device'))data={...JSON.parse(fs.readFileSync('spec/v1/examples/device.json')),device_id:id,firmware_version:'0.3.0',capabilities:{hardware_known:true,soil_configured:false,pump:false,tank_sensor:false,sensors:[],ota:true,detach:true,diagnostics:true}};
+  else if(p.endsWith('/device'))data={...JSON.parse(fs.readFileSync('spec/v1/examples/device.json')),device_id:id,firmware_version:'0.3.0',capabilities:{hardware_known:true,soil_configured:false,pump,tank_sensor:false,sensors:[],ota:true,detach:true,diagnostics:true}};
   else if(p.endsWith('/state')){data=JSON.parse(fs.readFileSync('spec/v1/examples/state-clock-unset.json'));data.device_id=id;data.soil={quality:'missing',raw_adc:null,soil_index_pct:null,sampled_at:null,sample_age_ms:0};data.sensors=[];data.tank={quality:'missing',water_present:null};data.watering.daily_estimated_ml=null;}
   else if(p.endsWith('/events'))data={schema_version:1,device_id:id,events:eventRows,next_cursor:eventRows.length};
   else if(p.endsWith('/config')){if(req.method()==='PUT')configWrites++;data={...JSON.parse(fs.readFileSync('spec/v1/examples/config.json')),device_id:id,mode:'manual'};}
@@ -37,7 +37,15 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  await page.locator('[data-action=detail-tab][data-tab=hist]').click();await page.locator('text=Событий нет').waitFor();assert((await page.locator('#view').textContent()).includes('Истории измерений пока нет'));
  await page.locator('#tabbar [data-view=events]').click();await page.locator('text=Событий нет').waitFor();assert.equal(await page.locator('.evsum .evs').count(),3);
 
- await page.locator('#tabbar [data-view=care]').click();await page.locator('.care-current').filter({hasText:'ручной режим'}).waitFor();assert.equal(await page.locator('[data-action=care-panel]').count(),4);
+ await page.locator('#tabbar [data-view=care]').click();
+ await page.getByText('Наблюдение',{exact:true}).waitFor();
+ assert.equal(await page.locator('[data-action=care-panel]').count(),0);
+ assert(await page.locator('[data-action=water-note]').isVisible());
+ // Keep compatibility coverage separate from sensor-only main.
+ pump=true;await page.reload();await page.locator('.pcard').waitFor();
+ await page.locator('#tabbar [data-view=care]').click();
+ await page.locator('.care-current').filter({hasText:'ручной режим'}).waitFor();
+ assert.equal(await page.locator('[data-action=care-panel]').count(),4);
  await page.locator('[data-action=care-panel][data-panel=smart]').click();await page.locator('text=Настроить правило').waitFor();assert((await page.locator('.care-body').textContent()).includes('пока недоступно'));
  for(const mode of ['schedule','program']){await page.locator(`[data-action=care-panel][data-panel=${mode}]`).click();assert((await page.locator('.care-body').textContent()).includes('Текущий режим полива не изменён'));assert((await page.locator('.care-current').textContent()).includes('ручной режим'));}
  await page.locator('[data-action=care-panel][data-panel=manual]').click();assert(await page.getByRole('button',{name:'Полить',exact:true}).isDisabled());assert.equal(configWrites,0);await page.screenshot({path:'/tmp/smartplant-care-polished.png',fullPage:true});

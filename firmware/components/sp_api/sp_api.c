@@ -1,6 +1,9 @@
 #include "sp_api.h"
 #include "sp_text.h"
 #include "sp_profile.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -178,24 +181,31 @@ static cJSON *sensor_array(const sp_api_t *a, const sp_api_node_t *n, bool sampl
         }
     return arr;
 }
-static cJSON *care_service_json(const sp_api_t *a, const sp_api_node_t *n, bool confirmed) {
+static const char *service_phase(const sp_api_t *a, const sp_api_node_t *n, bool confirmed, bool *current) {
     int requested = a->io.load_care_pause ? a->io.load_care_pause(a->io.ctx, n->device, n->plant.plant) : -1;
     if (requested < 0)
         return NULL;
-    bool current =
+    *current =
         sp_registry_online(&n->registry, a->now) && n->have_config &&
         (confirmed || (n->registry.have_state && n->registry.state.value[13] == n->config.revision &&
                        !!n->registry.state.value[20] == n->config.automatic));
-    const char *phase = !requested                                           ? "inactive"
-                        : !current                                           ? "unverified"
-                        : n->config.automatic || n->registry.state.value[12] ? "pending"
-                                                                             : "active";
+    if (!requested)
+        return "inactive";
+    if (!*current)
+        return "unverified";
+    return n->config.automatic || n->registry.state.value[12] ? "pending" : "active";
+}
+static cJSON *care_service_json(const sp_api_t *a, const sp_api_node_t *n, bool confirmed) {
+    bool current;
+    const char *phase = service_phase(a, n, confirmed, &current);
+    if (!phase)
+        return NULL;
     cJSON *o = obj();
     identity(o, n);
     char id[37];
     sp_api_uuid(n->plant.plant, id);
     str(o, "plant_id", id);
-    cJSON_AddBoolToObject(o, "requested", requested != 0);
+    cJSON_AddBoolToObject(o, "requested", strcmp(phase, "inactive") != 0);
     str(o, "phase", phase);
     if (current) {
         num(o, "config_revision", n->config.revision);
@@ -233,24 +243,10 @@ static cJSON *device_json(const sp_api_t *a, const sp_api_node_t *n) {
     cJSON_AddItemToObject(cap, "sensors", sensor_array(a, n, false));
     return o;
 }
-static cJSON *state_json(const sp_api_t *a, const sp_api_node_t *n) {
+static void add_soil(cJSON *o, const sp_api_node_t *n, bool online, uint64_t elapsed) {
     const sp_message_t *m = &n->registry.state;
-    uint64_t elapsed = a->now - n->registry.received_ms;
     uint64_t utc = m->value[2] ? m->value[2] + elapsed : 0, age = m->value[15] + elapsed;
-    cJSON *o = obj();
-    identity(o, n);
-    num(o, "revision", m->value[13]);
-    str(o, "clock_state", utc ? "synced" : "unset");
-    stamp(o, "observed_at", m->value[2]);
-    num(o, "uptime_ms", m->value[14] + elapsed);
-    cJSON *plant = cJSON_AddObjectToObject(o, "plant");
-    plant_identity(plant, n, "name");
-    str(plant, "room", n->plant.room);
     cJSON *soil = cJSON_AddObjectToObject(o, "soil");
-    bool online = sp_registry_online(&n->registry, a->now);
-    cJSON *availability = cJSON_AddObjectToObject(o, "availability");
-    cJSON_AddBoolToObject(availability, "online", online);
-    num(availability, "last_seen_age_ms", elapsed);
     sp_quality_t q = (sp_quality_t)m->value[10];
     if (!online && q != SP_Q_MISSING)
         q = SP_Q_STALE;
@@ -269,6 +265,39 @@ static cJSON *state_json(const sp_api_t *a, const sp_api_node_t *n) {
         cJSON_AddNullToObject(soil, "soil_index_pct");
     stamp(soil, "sampled_at", utc > age ? utc - age : 0);
     num(soil, "sample_age_ms", age);
+}
+static void add_garden(cJSON *row, const sp_api_t *a, const sp_api_node_t *n, bool online, uint64_t elapsed) {
+    /* Older actuator installations still need the complete state and safety details. */
+    if (n->hardware_known && (n->hardware_flags & 4))
+        return;
+    cJSON *garden = cJSON_AddObjectToObject(row, "garden");
+    cJSON_AddBoolToObject(garden, "hardware_known", n->hardware_known);
+    cJSON_AddBoolToObject(garden, "soil_configured", n->hardware_known && (n->hardware_flags & 1));
+    bool current;
+    str(garden, "service_phase", online && n->have_plant ? service_phase(a, n, false, &current) : NULL);
+    if (n->registry.have_state)
+        add_soil(garden, n, online, elapsed);
+    else
+        cJSON_AddNullToObject(garden, "soil");
+}
+static cJSON *state_json(const sp_api_t *a, const sp_api_node_t *n) {
+    const sp_message_t *m = &n->registry.state;
+    uint64_t elapsed = a->now - n->registry.received_ms;
+    uint64_t utc = m->value[2] ? m->value[2] + elapsed : 0;
+    cJSON *o = obj();
+    identity(o, n);
+    num(o, "revision", m->value[13]);
+    str(o, "clock_state", utc ? "synced" : "unset");
+    stamp(o, "observed_at", m->value[2]);
+    num(o, "uptime_ms", m->value[14] + elapsed);
+    cJSON *plant = cJSON_AddObjectToObject(o, "plant");
+    plant_identity(plant, n, "name");
+    str(plant, "room", n->plant.room);
+    bool online = sp_registry_online(&n->registry, a->now);
+    add_soil(o, n, online, elapsed);
+    cJSON *availability = cJSON_AddObjectToObject(o, "availability");
+    cJSON_AddBoolToObject(availability, "online", online);
+    num(availability, "last_seen_age_ms", elapsed);
     cJSON *tank = cJSON_AddObjectToObject(o, "tank");
     str(tank, "quality", !online ? "stale" : m->value[11] ? "ok" : "missing");
     if (m->value[11])
@@ -641,8 +670,13 @@ static void events(sp_api_t *a, const sp_api_request_t *r, sp_api_node_t *n, con
 }
 void sp_api_handle(sp_api_t *a, const sp_api_request_t *r) {
     bool get = !strcmp(r->method, "GET"), post = !strcmp(r->method, "POST"), put = !strcmp(r->method, "PUT");
-    if (get && !strcmp(r->path, "/api/v1/nodes")) {
+    bool garden = !strcmp(r->path, "/api/v1/nodes?view=garden");
+    if (get && (garden || !strcmp(r->path, "/api/v1/nodes"))) {
         cJSON *o = obj(), *arr = cJSON_AddArrayToObject(o, "nodes");
+#ifdef CONFIG_SP_WEB_DEMO
+        if (garden)
+            cJSON_AddBoolToObject(o, "demo_available", true);
+#endif
         for (unsigned i = 0; i < a->count; i++) {
             sp_api_node_t *n = &a->nodes[i];
             cJSON *row = cJSON_CreateObject();
@@ -658,8 +692,11 @@ void sp_api_handle(sp_api_t *a, const sp_api_request_t *r) {
                 str(row, "plant_id", plant);
             } else
                 cJSON_AddNullToObject(row, "plant_id");
-            cJSON_AddBoolToObject(row, "online", sp_registry_online(&n->registry, a->now));
+            bool online = sp_registry_online(&n->registry, a->now);
+            cJSON_AddBoolToObject(row, "online", online);
             uint64_t age = a->now - n->registry.received_ms;
+            if (garden)
+                add_garden(row, a, n, online, age);
             if (n->report_interval_ms && n->registry.have_state) {
                 num(row, "report_interval_ms", n->report_interval_ms);
                 num(row, "report_age_ms", age);

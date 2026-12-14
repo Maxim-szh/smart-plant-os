@@ -62,6 +62,11 @@ int main(void) {
     assert(sp_sessions_issue(&s, false, "Recovery", -1, 0, c, &ci));
     assert(sp_sessions_clear(&s));
     assert(s.persistent_ready && sp_sessions_check(&s, c, 0) < 0);
+    sp_sessions_init(&s, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", (sp_sessions_io_t){.random = random_bytes});
+    assert(!s.persistent_ready && !sp_sessions_issue(&s, true, "HTTP", -1, 0, c, &ci));
+    assert(sp_sessions_issue(&s, false, "HTTP", -1, 0, c, &ci));
+    assert(sp_sessions_check(&s, c, 0) == ci);
+    assert(sp_sessions_clear(&s) && !s.persistent_ready && sp_sessions_check(&s, c, 0) < 0);
     puts("PASS: independent trusted browsers, digest-only persistence, reboot, expiry, revocation failure, "
          "owner change and corrupt-store recovery");
 }

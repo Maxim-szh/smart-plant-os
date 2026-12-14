@@ -6,6 +6,17 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
+
+def verify_image(config,project,app):
+    required=('SECURE_SIGNED_ON_UPDATE','SECURE_SIGNED_APPS_NO_SECURE_BOOT',
+              'SECURE_SIGNED_APPS_RSA_SCHEME','SECURE_BOOT_BUILD_SIGNED_BINARIES')
+    if not all(config.get(k) for k in required) or config.get('SECURE_BOOT'):
+        raise ValueError('Expected signed OTA without hardware Secure Boot')
+    key=Path(project)/config['SECURE_BOOT_SIGNING_KEY']
+    subprocess.run([sys.executable,'-m','espsecure','verify_signature','--version','2',
+                    '--keyfile',str(key),str(app)],check=True, capture_output=True)
 
 def package(build,output,profile):
     build,output=Path(build).resolve(),Path(output).resolve()
@@ -25,7 +36,10 @@ def package(build,output,profile):
     output.mkdir(parents=True,exist_ok=True)
     if not config.get('BOOTLOADER_APP_ROLLBACK_ENABLE'):raise ValueError('OTA requires bootloader rollback support')
     description=json.loads((build/'project_description.json').read_text())
+    verify_image(config,description['project_path'],files['app'])
     manifest={'format':2,'layout':'ota-v1','data_abi':1,'version':description['project_version'],'profile':profile,'chip':chip,'app_offset':0x30000}
+    if profile!='c3':
+        manifest['web_scheme']='http' if config.get('SP_WEB_LOCAL_HTTP') else 'https'
     for key,src in files.items():
         dst=output/src.name;shutil.copyfile(src,dst)
         manifest[key]={'file':dst.name,'sha256':hashlib.sha256(dst.read_bytes()).hexdigest(),'size':dst.stat().st_size}

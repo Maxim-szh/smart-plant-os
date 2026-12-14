@@ -39,7 +39,9 @@ const {createPreview}=require('./helpers/home-server.cjs');
   await page.locator('#update-release-check').click();await page.getByText(/Доступна новая версия/).waitFor();assert.equal(await page.locator('#update-release-assets a').count(),1);assert.equal(externalHeaders.authorization,undefined);assert.equal(externalHeaders.cookie,undefined);assert.equal(externalHeaders.referer,undefined);assert(!preview.state.writes.some(w=>w.path.startsWith('/api/v1/updates/')));
   releaseStatus=404;await page.locator('#update-release-check').click();await page.getByText(/Опубликованных стабильных выпусков пока нет/).waitFor();assert.equal(await page.locator('#update-release-assets a').count(),0);
   releaseStatus=429;await page.locator('#update-release-check').click();await page.getByText(/GitHub временно ограничил запросы/).waitFor();assert(await page.locator('#update-release-check').isEnabled());await page.locator('#update-close').click();
-  preview.state.online=false;await page.evaluate(()=>SmartPlantApp.refresh());await nav('garden');assert((await page.locator('.garden-summary').innerText()).includes('Контроллер не на связи'));assert(!(await page.locator('.garden-summary').innerText()).includes('Срочных действий'));
+  preview.state.online=false;await page.evaluate(()=>SmartPlantApp.refresh());await nav('garden');
+  assert.equal(await page.locator('[data-summary=next] .garden-summary-item p').first().innerText(),'Нет связи');
+  assert((await page.locator('[data-summary=tasks]').innerText()).includes('Дождитесь свежих данных'));
   const names=await page.evaluate(()=>[
    SPApi.browserName('Mozilla/5.0 (iPhone) AppleWebKit Safari/604.1'),SPApi.browserName('Mozilla/5.0 (Windows NT 10.0) Chrome/130 YaBrowser/24.10'),SPApi.browserName('Mozilla/5.0 (Macintosh) Firefox/130')
   ]);assert.deepEqual(names,['Safari · iPhone','Яндекс Браузер · Windows','Firefox · Mac']);assert.deepEqual(errors,[]);

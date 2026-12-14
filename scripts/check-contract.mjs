@@ -22,6 +22,7 @@ const examples = [
   ['command-rejected.json', 'CommandResult'],
   ['events.json', 'EventPage'],
   ['registry.json', 'Registry'],
+  ['registry-garden.json', 'Registry'],
   ['error.json', 'Error'],
 ];
 

@@ -202,7 +202,8 @@
           "enum": [
             "c3",
             "n8r2",
-            "n16r8"
+            "n16r8",
+            "unknown"
           ]
         },
         "layout": {

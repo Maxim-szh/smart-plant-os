@@ -10,9 +10,11 @@
 
 ## Реализованный стендовый профиль
 
-Все маршруты, кроме входа и статических файлов, требуют `Authorization: Bearer TOKEN`. `POST /api/v1/session` принимает `{"password":"64 hex из USB-комплекта"}` и возвращает `{schema_version:1,token,expires_in:900}`. `DELETE /api/v1/session` завершает сессию. Новая сессия заменяет предыдущую. Максимальный JSON-запрос — 12288 bytes; изменяющие запросы требуют `Content-Type: application/json`; браузерные API-запросы разрешают только тот же HTTPS-origin, с которого обслужена страница.
+Вход `POST /api/v1/session` принимает ключ владельца и необязательные `remember` и `device_name`. По умолчанию выдаётся временный сеанс на 900 секунд. Для запросов используйте cookie или временный Bearer. `DELETE /api/v1/session` завершает текущий сеанс. Допускается несколько независимых браузеров. Подробности в [контракте сеансов](../spec/garden/v1/README.md). Максимальный JSON-запрос занимает 12 288 байт. Изменяющие запросы требуют `Content-Type: application/json`. Браузерные API-запросы разрешены только с того же origin.
 
 `POST /api/v1/time` принимает `{schema_version:1,utc_ms:<целое UTC ms>}`, допустимый диапазон — SP_MIN_EPOCH_MS..SP_MAX_EPOCH_MS из ядра. Ответ `{schema_version:1,clock_state:"synced"}`; после установки времени скачок более 5 s отклоняется с 409. Время Node обновляется последующими радиопакетами, а не в момент ответа HTTP.
+
+`GET /api/v1/nodes?view=garden` добавляет к записям датчиков `garden` со свойствами `hardware_known`, `soil_configured`, `service_phase` и `soil`. Hub собирает [ответ](../spec/v1/examples/registry-garden.json) из последней телеметрии без обращения к C3. Правила свежести совпадают с `State.soil`. До первого сообщения `soil` равен `null`. При потере связи актуальный индекс становится `null`, прежний доступен как `last_index_pct`. Если статус обслуживания неизвестен, `service_phase` равен `null`. Сборка с примером возвращает `demo_available: true` в корне. Для прежних контроллеров с исполнительной частью поле `garden` отсутствует. Клиент загружает подробности отдельно. При 400 или 404 на старом Hub клиент возвращается к обычному реестру.
 
 `GET /api/v1/nodes` возвращает Registry. Маршруты `device`, `state`, `config`, `commands/water`, `commands/stop`, `commands/{UUID}`, `events` обслуживаются по `/api/v1/nodes/{device_id}/…`. Для событий профиль принимает либо отсутствие query, либо `?after=N&limit=N` (limit 1..100). HTTP-тайм-аут возвращает 503 `request_outcome_unknown`, но не отменяет физическую команду; её результат запрашивается с прежним UUID.
 

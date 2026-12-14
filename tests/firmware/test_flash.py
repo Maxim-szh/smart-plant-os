@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('sp_flash',ROOT/'tools/flash.py')
@@ -29,6 +29,21 @@ def bundle(directory):
     return manifest
 
 class FlashTests(unittest.TestCase):
+    def test_detect_uses_single_flash_id_and_ignores_psram(self):
+        for profile, mb in [('n8r2', 8), ('n16r8', 16), ('c3', 4)]:
+            with self.subTest(profile=profile), patch.object(flash, 'tool', side_effect=[
+                Mock(stdout=f'Features: Embedded PSRAM 8MB\r\nDetected flash size: {mb}MB\r\n'),
+                Mock(stdout='MAC: 02:00:00:00:00:00')]):
+                self.assertEqual(flash.detect('MOCK', profile), '02:00:00:00:00:00')
+        for output in ['16MB', '128MB', 'Unknown', '8MB?','8MB\nDetected flash size: 16MB',
+                       '8MB\nDetected flash size: 8MB', '']:
+            with self.subTest(output=output), patch.object(flash, 'tool') as tool:
+                tool.return_value.stdout = ('Features: Embedded PSRAM 8MB\n' +
+                                            ('Detected flash size: ' + output if output else ''))
+                with self.assertRaisesRegex(ValueError, 'flash'):
+                    flash.detect('MOCK', 'n8r2')
+                self.assertEqual(tool.call_count, 1)
+
     def test_partition_md5_and_factory_address(self):
         self.assertEqual(flash.parse_partitions(table()),(0x30000,0x400000))
         corrupted=bytearray(table());corrupted[10]^=1

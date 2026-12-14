@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {
+      "device_id": "spo-a1b2c3d4e5f6",
+      "display_name": "Томат на окне",
+      "online": true,
+      "last_seen_at": "2026-10-20T09:30:00Z",
+      "garden": {
+        "hardware_known": true,
+        "soil_configured": true,
+        "service_phase": "inactive",
+        "soil": {
+          "raw_adc": 1820,
+          "soil_index_pct": 52,
+          "quality": "ok",
+          "sampled_at": "2026-10-20T09:29:55Z",
+          "sample_age_ms": 5000
+        }
+      }
+    }
+  ]
+}

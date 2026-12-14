@@ -39,12 +39,35 @@ const age=ms=>ms<2000?'только что':ms<60000?`${Math.floor(ms/1000)} с 
 function notify(text){$('#live').textContent=text;$('#app-notice').textContent=text;}
 function artwork(){return `<div class="arch" aria-hidden="true"><svg width="110" height="155" viewBox="0 0 110 155"><path d="M55 107V42" stroke="var(--leaf-lo)" stroke-width="4"/><path d="M54 77C22 77 20 52 26 42C50 43 58 55 54 77Z" fill="var(--leaf-hi)"/><path d="M56 61C85 59 94 35 85 26C62 29 53 42 56 61Z" fill="var(--leaf-lo)"/><path d="M33 102H77L71 145H39Z" fill="var(--pot)"/><ellipse cx="55" cy="102" rx="23" ry="7" fill="var(--dirt)"/></svg></div>`;}
 function nodeRecord(id){return R.records.get(id)||{};}
-function nodeLink(n){const rec=nodeRecord(n.device_id);if(!R.authorized||R.error)return 'Связь не проверена';if(!n.online){
+// A card summary must never be treated as a full device response by editors.
+const summaries=new Map();
+let gardenSupported=true;
+function displayRecord(id){return (R.view==='garden'&&summaries.get(id))||nodeRecord(id);}
+async function loadRegistry(){
+ if(!gardenSupported)return API.request('/nodes');
+ try{return await API.request('/nodes?view=garden');}
+ catch(e){
+  if(![400,404].includes(e.status))throw e;
+  gardenSupported=false;
+  return API.request('/nodes');
+ }
+}
+function updateSummaries(registry){
+ summaries.clear();
+ R.demoAvailable=registry.demo_available===true;
+ for(const {device_id:id,garden} of registry.nodes){
+  if(!garden)continue;
+  const {hardware_known,soil_configured,soil,service_phase}=garden;
+  summaries.set(id,{device:{capabilities:{hardware_known,soil_configured,pump:false}},
+   state:soil?{soil}:null,stateAt:Date.now(),careService:{phase:service_phase}});
+ }
+}
+function nodeLink(n){const rec=displayRecord(n.device_id);if(!R.authorized||R.error)return 'Связь не проверена';if(!n.online){
  const interval=n.report_interval_ms,age=n.report_age_ms;
  if(interval>0&&Number.isFinite(age)&&age<interval*3)return age<=interval?'До следующего сеанса':'Ждём следующий сеанс';
  return 'Нет связи';
  }return rec.error?'Связь не проверена':'На связи';}
-function soilReading(n){const s=nodeRecord(n.device_id).state?.soil;if(!s)return {value:'—',label:n.online?'Ожидаем измерение':'Нет связи',stale:true};const v=s.soil_index_pct??s.last_index_pct,confirmed=n.online&&!R.error&&!nodeRecord(n.device_id).error;return {value:v===null||v===undefined?'—':`${Math.round(v)}%`,label:(!confirmed?'Последнее измерение · ':'')+(quality[s.quality]||s.quality),stale:!confirmed||s.quality!=='ok'};}
+function soilReading(n){const s=displayRecord(n.device_id).state?.soil;if(!s)return {value:'—',label:n.online?'Ожидаем измерение':'Нет связи',stale:true};const v=s.soil_index_pct??s.last_index_pct,confirmed=n.online&&!R.error&&!displayRecord(n.device_id).error;return {value:v===null||v===undefined?'—':`${Math.round(v)}%`,label:confirmed?(quality[s.quality]||s.quality):'Последнее измерение · '+nodeLink(n),stale:!confirmed||s.quality!=='ok'};}
 let lastNav='';
 function nav(){const items=[['garden','leaf','Растения'],['diary','book','Дневник'],['care','care','Уход'],['events','list','События'],['settings','gear','Настройки']];const current=R.view==='detail'?'garden':R.view;const html=items.map(([key,i,label])=>`<button data-action="nav" data-view="${key}" ${current===key?'aria-current="page"':''}>${ic(i,24)}<span>${label}</span></button>`).join('');if(lastNav===html)return;lastNav=html;$('#tabbar').innerHTML=html;$('#rail').innerHTML=`<div class="logo brand"><i></i></div>`+html;}
 const viewPositions=new Map();
@@ -52,6 +75,11 @@ function viewKey(){return R.view==='detail'?'detail:'+R.selected:R.view;}
 function navigate(view,id){
  viewPositions.set(viewKey(),window.scrollY);R.view=view;if(id)R.selected=id;
  if(view==='care'&&!R.selected)R.selected=R.nodes[0]?.device_id;
+ if((view==='detail'||view==='care')&&summaries.has(R.selected)){
+  const record=nodeRecord(R.selected);
+  record.state=null;record.stateAt=0;record.deviceAt=0;record.serviceAt=0;
+  if(view==='detail')refresh();
+ }
  render();$('#view').focus({preventScroll:true});window.scrollTo({top:viewPositions.get(viewKey())||0,behavior:'instant'});
 }
 document.addEventListener('keydown',e=>{
@@ -60,18 +88,35 @@ document.addEventListener('keydown',e=>{
  const next={ArrowRight:(index+1)%tabs.length,ArrowLeft:(index+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
  if(next===undefined)return;e.preventDefault();const key=tabs[next].dataset.tab;tabs[next].click();$(`[role="tab"][data-tab="${key}"]`)?.focus({preventScroll:true});
 });
-function sessionView(){return `<section class="live-session"><h1 class="disp">Ваш сад дома</h1><p class="lead" style="margin:16px 0">Войдите с ключом владельца, чтобы увидеть свои растения и подключить контроллеры.</p><form id="owner-login"><div class="fld"><label for="owner-key">Ключ администратора</label><input class="inp" id="owner-key" type="password" autocomplete="current-password" required maxlength="64"></div><details><summary>Загрузить access.json</summary><input id="owner-file" type="file" accept=".json,application/json"></details><label class="service-check"><input type="checkbox" id="remember-browser" checked><span>Запомнить этот браузер</span></label><button class="btn pri big" type="submit">Открыть мой сад</button></form><p class="live-help">Ключ создан программой установки. Он не сохраняется в хранилище браузера. Можно посмотреть отдельный пример без подключения к плате.</p></section>`;}
+function sessionView(){return `<section class="live-session"><h1 class="disp">Ваш сад дома</h1><p class="lead" style="margin:16px 0">Войдите с ключом владельца, чтобы увидеть свои растения и подключить контроллеры.</p><form id="owner-login"><div class="fld"><label for="owner-key">Ключ администратора</label><input class="inp" id="owner-key" type="password" autocomplete="current-password" required maxlength="64"></div><details><summary>Загрузить access.json</summary><input id="owner-file" type="file" accept=".json,application/json"></details><label class="service-check"><input type="checkbox" id="remember-browser" ${location.protocol==='https:'?'':'disabled'}><span>${location.protocol==='https:'?'Запомнить этот браузер на 30 дней':'HTTP не шифрует ключ. Доступ на 15 минут. Используйте HTTPS.'}</span></label><button class="btn pri big" type="submit">Открыть мой сад</button></form><p class="live-help">Ключ создан программой установки. Он не сохраняется в хранилище браузера.</p></section>`;}
 window.SPHome.configure({state:R,record:nodeRecord,ic,refresh,render,notify});
-const V=window.SPViews.create({state:R,record:nodeRecord,escape:esc,ic,soil:soilReading,link:nodeLink,quality});
+const V=window.SPViews.create({state:R,record:displayRecord,escape:esc,ic,soil:soilReading,link:nodeLink,quality});
 function gardenView(){return V.garden();}
 function detailView(){return V.detail();}
 function settingsView(){return V.settings();}
 let lastMarkup=null,lastCatalogMarkup='';
-function render(passive=false,force=false){if(passive&&document.activeElement?.closest('#view,#rail,#tabbar')&&document.activeElement.matches('input,textarea,select,#rail button,#tabbar button'))return;nav();$('#app-notice').textContent=R.error;if(R.loading){$('#view').innerHTML='<section class="app-loading" role="status" aria-live="polite" aria-busy="true"><span class="loading-indicator" aria-hidden="true"></span><h1 class="disp">Открываем ваш сад</h1><p class="note">Получаем данные от главного контроллера.</p></section>';return;}const markup=!R.authorized?sessionView():R.view==='settings'?settingsView():R.view==='detail'?detailView():R.view==='diary'?V.journal():R.view==='care'?V.care():R.view==='events'?V.events():gardenView();if(passive&&!force&&lastMarkup===markup){updateCalibration();return;}lastMarkup=markup;const catalogMarkup=JSON.stringify(R.catalog),retained=[];
+function render(passive=false,force=false){
+ const active=passive?document.activeElement:null;
+ const roomFilter=R.authorized&&R.view==='garden'&&active?.id==='room-filter';
+ nav();$('#app-notice').textContent=R.error;
+ if(R.authorized&&active?.closest('#view')&&!roomFilter&&active.matches('input,textarea,select'))return;
+ if(R.loading){$('#view').innerHTML='<section class="app-loading" role="status" aria-live="polite" aria-busy="true"><span class="loading-indicator" aria-hidden="true"></span><h1 class="disp">Открываем ваш сад</h1><p class="note">Получаем данные от главного контроллера.</p></section>';return;}const markup=!R.authorized?sessionView():R.view==='settings'?settingsView():R.view==='detail'?detailView():R.view==='diary'?V.journal():R.view==='care'?V.care():R.view==='events'?V.events():gardenView();if(passive&&!force&&lastMarkup===markup){updateCalibration();return;}lastMarkup=markup;const catalogMarkup=JSON.stringify(R.catalog),retained=[];
  if(passive&&!force&&lastCatalogMarkup===catalogMarkup)for(const id of ['measurements','home-diary-preview','garden-diary']){const el=document.getElementById(id);if(el)retained.push(el);}
  const focusTab=document.activeElement?.matches('#view [role="tab"]')?document.activeElement.id:null;
  const utilities=[...$('#view').querySelectorAll('.plant-utilities[open]')].map(x=>x.dataset.plant);
- lastCatalogMarkup=catalogMarkup;$('#view').innerHTML=markup;
+ lastCatalogMarkup=catalogMarkup;
+ if(roomFilter){
+  // Keep the native picker open while replacing telemetry and warnings.
+  const template=document.createElement('template');template.innerHTML=markup;
+  const toolbar=active.closest('.home-toolbar'),next=template.content.querySelector('.home-toolbar');
+  if(toolbar&&next){
+   const view=$('#view');
+   for(const node of [...view.childNodes])if(node!==toolbar)node.remove();
+   while(next.previousSibling)toolbar.before(next.parentNode.firstChild);
+   while(next.nextSibling)view.append(next.nextSibling);
+   if(toolbar.innerHTML!==next.innerHTML)lastMarkup=null;
+  }else $('#view').innerHTML=markup;
+ }else $('#view').innerHTML=markup;
  for(const el of $('#view').querySelectorAll('.plant-utilities'))if(utilities.includes(el.dataset.plant))el.open=true;
  if(focusTab)document.getElementById(focusTab)?.focus({preventScroll:true});
  for(const el of retained){const target=document.getElementById(el.id);if(target&&target.dataset.plant===el.dataset.plant)target.replaceWith(el);}
@@ -97,11 +142,12 @@ async function refreshEvents(n,rec,epoch){
  }finally{if(epoch===authEpoch){rec.eventsLoaded=true;rec.eventsLoading=false;rec.eventsAt=Date.now();R.records.set(n.device_id,rec);render(true);}}
 }
 async function refreshCycle(background){R.refreshing=true;const epoch=authEpoch;
- try{const registry=await API.request('/nodes');if(epoch!==authEpoch)return;R.authorized=true;R.error='';const old=R.nodes;R.nodes=registry.nodes;if(!R.nodes.some(n=>n.device_id===R.selected))R.selected=R.nodes[0]?.device_id||null;
+ try{const registry=await loadRegistry();if(epoch!==authEpoch)return;R.authorized=true;R.error='';const old=R.nodes;R.nodes=registry.nodes;updateSummaries(registry);if(!R.nodes.some(n=>n.device_id===R.selected))R.selected=R.nodes[0]?.device_id||null;
   if(!background||!catalogAt||Date.now()-catalogAt>=30000){const catalog=await API.request('/plants');if(epoch!==authEpoch)return;R.catalog=catalog.plants;catalogAt=Date.now();}
   R.loading=false;render(true);
   const priority=[...R.nodes].sort((a,b)=>Number(b.device_id===R.selected)-Number(a.device_id===R.selected));
   for(const n of priority){if(epoch!==authEpoch)return;const rec=nodeRecord(n.device_id);
+   if(summaries.has(n.device_id)&&(R.view==='garden'||(R.view==='detail'&&n.device_id!==R.selected)))continue;
    // History belongs to Hub and must remain readable when live C3 telemetry is unavailable.
    if(n.device_id===R.selected&&['detail','care'].includes(R.view))await window.SPGarden.loadEntries().catch(()=>{});
    if(R.view==='events'||R.view==='detail'&&R.detailTab==='hist')await refreshEvents(n,rec,epoch);
@@ -193,7 +239,7 @@ render();refresh();}
 window.addEventListener('smartplant:unauthorized',()=>{authEpoch++;R.authorized=false;clearTimeout(R.timer);});
 window.addEventListener('smartplant:authorized',()=>{authEpoch++;R.authorized=true;R.timeChecked=false;});
 window.addEventListener('smartplant:registry',()=>refresh());
-window.SmartPlantApp={refresh,render,API,icon:ic,openDevice(id){if(!R.nodes.some(n=>n.device_id===id))return;R.selected=id;R.view='detail';R.detailTab='now';R.calibration=null;render();},get nodes(){return R.nodes;},get catalog(){return R.catalog;}};
+window.SmartPlantApp={refresh,render,API,icon:ic,openDevice(id){if(!R.nodes.some(n=>n.device_id===id))return;R.detailTab='now';R.calibration=null;navigate('detail',id);},get nodes(){return R.nodes;},get catalog(){return R.catalog;}};
 const notice=document.createElement('p');notice.id='app-notice';notice.className='live-notice';notice.setAttribute('role','status');$('.main').insertBefore(notice,$('#view'));
 render();API.care().then(()=>refresh()).catch(e=>{R.loading=false;notify(API.message(e));$('#view').innerHTML='<section class="empty"><h1 class="disp">Не удалось открыть приложение</h1><p class="note">Проверьте связь с главным контроллером и загрузите страницу ещё раз.</p><button class="btn pri" data-action="reload-app">Повторить загрузку</button></section>';});
 

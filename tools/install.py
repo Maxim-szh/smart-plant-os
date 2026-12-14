@@ -32,6 +32,13 @@ def get_mac(chip, port):
 
 
 def build(project, target, profile=None):
+    if __package__:
+        from .ota_key import key_path
+    else:
+        from ota_key import key_path
+    signing_key = key_path()
+    if not signing_key.is_file():
+        raise RuntimeError("Нужен прежний ключ OTA. Только для новой установки создайте его через python tools/ota_key.py.")
     if not os.environ.get("IDF_PATH") or not shutil.which("idf.py"):
         raise RuntimeError("Для сборки откройте ESP-IDF 5.3.4 терминал или используйте готовый USB-пакет.")
     if "v5.3.4" not in run(["idf.py", "--version"], capture=True).stdout:
@@ -45,6 +52,11 @@ def build(project, target, profile=None):
     if build_path.exists() and not (build_path / "CMakeCache.txt").exists():
         shutil.rmtree(build_path)
     defaults = (project_path / "sdkconfig.defaults").read_text()
+    defaults = defaults.replace("../../secrets/ota-signing-key.pem", signing_key.as_posix())
+    if project == "hub":
+        for option in ("SP_WEB_DEMO", "SP_WEB_LOCAL_HTTP"):
+            if os.environ.get(option) == "1":
+                defaults += f"\nCONFIG_{option}=y\n"
     if profile == "n8r2":
         defaults = defaults.replace("CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y", "CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y")
         defaults = defaults.replace("CONFIG_SPIRAM_MODE_OCT=y", "CONFIG_SPIRAM_MODE_QUAD=y")
@@ -124,7 +136,7 @@ def main():
     namespace = argparse.Namespace(
         hub_mac=provision.mac(hub_mac), node_mac=[provision.mac(mac) for mac in node_macs], pins=None,
         country=args.country, channel=args.channel, wifi_ssid=wifi_ssid, wifi_password=wifi_password,
-        output=output, web=True)
+        output=output, web=True, web_scheme="http" if os.environ.get("SP_WEB_LOCAL_HTTP") == "1" else "https")
     provision.generate(namespace)
     names = ["hub", *(f"node-{i}" for i in range(len(node_macs)))]
     for name in names:
@@ -136,7 +148,7 @@ def main():
         run([sys.executable, "-m", "esptool", "--chip", "esp32c3", "--port", port,
              "write_flash", "0x9000", output / f"node-{i}.nvs.bin"])
     print(f"\nУстановка готова: один Hub и {len(node_macs)} Node.")
-    print(f"Первый вход: Wi-Fi SmartPlantOS → http://192.168.4.1/setup; пароль и ключ входа: {output / 'access.json'}")
+    print(f"Wi-Fi SmartPlantOS → {namespace.web_scheme}://192.168.4.1/setup. Пароль и ключ входа в {output / 'access.json'}")
     if wifi_ssid:
         print(f"Hub также подключается к домашней сети {wifi_ssid!r}; IP-адрес появится в serial monitor/списке клиентов роутера.")
         print("Канал домашнего Wi-Fi определяется автоматически; --channel задаёт резерв для автономного режима.")
