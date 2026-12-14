@@ -17,7 +17,24 @@ const {createPreview}=require('./helpers/home-server.cjs');
   assert.equal(await page.locator('.home-plant [data-home=quick]').count(),3);
   const controls=await page.locator('.home-plant [data-home=quick]').first().evaluate(e=>({select:getComputedStyle(e).userSelect,tap:getComputedStyle(e).webkitTapHighlightColor}));
   assert.equal(controls.select,'none');assert.equal(controls.tap,'rgba(0, 0, 0, 0)');
+  await page.locator('#tabbar [data-view=diary]').click();
+  await page.locator('#tabbar [data-view=garden]').click();
+  assert.equal(await page.locator('#view').evaluate(e=>getComputedStyle(e).outlineStyle),'none');
+  await page.keyboard.press('Tab');
+  assert(await page.evaluate(()=>document.activeElement.matches(':focus-visible')&&getComputedStyle(document.activeElement).outlineStyle!=='none'));
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollbarWidth),'none');
+  await page.evaluate(()=>SmartPlantApp.refresh());
+  const filter=page.locator('#room-filter');
+  await filter.focus();
+  for(const online of [false,true]){
+   preview.state.online=online;
+   await page.evaluate(()=>SmartPlantApp.refresh(true));
+   assert(await filter.evaluate(e=>document.activeElement===e));
+   const card=page.locator('.plant-open').first();
+   assert.equal(await card.getAttribute('aria-label'),'Растение 1: '+(online?'На связи':'Нет связи'));
+   assert.equal((await card.locator('.pill').innerText()).includes('Нет связи'),!online);
+  }
+  await filter.blur();
   assert(await page.evaluate(()=>{scrollTo(0,300);return scrollY>0;}),'Hiding the scrollbar must preserve scrolling');
   for(const width of [390,768,1280]){
    await page.setViewportSize({width,height:844});

@@ -1,6 +1,11 @@
 'use strict';
 /* Serial script loading fits the Hub's TLS connection budget. Retry only failed GETs. */
 (()=>{
+ // Programmatic focus after a tap (including #view) can inherit :focus-visible.
+ // Keep focus for assistive technology and restore the ring on keyboard use.
+ const modality=value=>{document.documentElement.dataset.input=value;};
+ document.addEventListener('pointerdown',()=>modality('pointer'),true);
+ document.addEventListener('keydown',e=>{if(!e.metaKey&&!e.ctrlKey&&!e.altKey)modality('keyboard');},true);
  const standalone=matchMedia('(display-mode: standalone)');
  const syncDisplayMode=()=>document.documentElement.classList.toggle('pwa-standalone',standalone.matches||navigator.standalone===true);
  syncDisplayMode();standalone.addEventListener('change',syncDisplayMode);

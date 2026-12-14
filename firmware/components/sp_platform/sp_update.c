@@ -457,8 +457,9 @@ cJSON *sp_update_status_json(void) {
     const char *prof = "c3";
     if (owner->hub) {
         uint32_t flash = 0;
-        esp_flash_get_size(NULL, &flash);
-        prof = flash == 0x800000 ? "n8r2" : "n16r8";
+        prof = "unknown";
+        if (esp_flash_get_size(NULL, &flash) == ESP_OK)
+            prof = flash == 0x800000 ? "n8r2" : flash == 0x1000000 ? "n16r8" : "unknown";
     }
     cJSON_AddStringToObject(o, "profile", prof);
     char id[37];
@@ -557,8 +558,8 @@ bool sp_update_handle(const sp_api_request_t *q) {
             why = "unsupported_target";
         else {
             uint32_t flash = 0;
-            esp_flash_get_size(NULL, &flash);
-            if ((selected == 1 && flash != 0x800000) || (selected == 2 && flash != 0x1000000) ||
+            if ((selected && esp_flash_get_size(NULL, &flash) != ESP_OK) ||
+                (selected == 1 && flash != 0x800000) || (selected == 2 && flash != 0x1000000) ||
                 !sp_image_header(head, selected, version))
                 why = "incompatible_image";
             else {

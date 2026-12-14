@@ -67,11 +67,28 @@ function gardenView(){return V.garden();}
 function detailView(){return V.detail();}
 function settingsView(){return V.settings();}
 let lastMarkup=null,lastCatalogMarkup='';
-function render(passive=false,force=false){if(passive&&document.activeElement?.closest('#view,#rail,#tabbar')&&document.activeElement.matches('input,textarea,select,#rail button,#tabbar button'))return;nav();$('#app-notice').textContent=R.error;if(R.loading){$('#view').innerHTML='<section class="app-loading" role="status" aria-live="polite" aria-busy="true"><span class="loading-indicator" aria-hidden="true"></span><h1 class="disp">Открываем ваш сад</h1><p class="note">Получаем данные от главного контроллера.</p></section>';return;}const markup=!R.authorized?sessionView():R.view==='settings'?settingsView():R.view==='detail'?detailView():R.view==='diary'?V.journal():R.view==='care'?V.care():R.view==='events'?V.events():gardenView();if(passive&&!force&&lastMarkup===markup){updateCalibration();return;}lastMarkup=markup;const catalogMarkup=JSON.stringify(R.catalog),retained=[];
+function render(passive=false,force=false){
+ const active=passive?document.activeElement:null;
+ const roomFilter=R.authorized&&R.view==='garden'&&active?.id==='room-filter';
+ nav();$('#app-notice').textContent=R.error;
+ if(R.authorized&&active?.closest('#view')&&!roomFilter&&active.matches('input,textarea,select'))return;
+ if(R.loading){$('#view').innerHTML='<section class="app-loading" role="status" aria-live="polite" aria-busy="true"><span class="loading-indicator" aria-hidden="true"></span><h1 class="disp">Открываем ваш сад</h1><p class="note">Получаем данные от главного контроллера.</p></section>';return;}const markup=!R.authorized?sessionView():R.view==='settings'?settingsView():R.view==='detail'?detailView():R.view==='diary'?V.journal():R.view==='care'?V.care():R.view==='events'?V.events():gardenView();if(passive&&!force&&lastMarkup===markup){updateCalibration();return;}lastMarkup=markup;const catalogMarkup=JSON.stringify(R.catalog),retained=[];
  if(passive&&!force&&lastCatalogMarkup===catalogMarkup)for(const id of ['measurements','home-diary-preview','garden-diary']){const el=document.getElementById(id);if(el)retained.push(el);}
  const focusTab=document.activeElement?.matches('#view [role="tab"]')?document.activeElement.id:null;
  const utilities=[...$('#view').querySelectorAll('.plant-utilities[open]')].map(x=>x.dataset.plant);
- lastCatalogMarkup=catalogMarkup;$('#view').innerHTML=markup;
+ lastCatalogMarkup=catalogMarkup;
+ if(roomFilter){
+  // Keep the native picker open while replacing telemetry and warnings.
+  const template=document.createElement('template');template.innerHTML=markup;
+  const toolbar=active.closest('.home-toolbar'),next=template.content.querySelector('.home-toolbar');
+  if(toolbar&&next){
+   const view=$('#view');
+   for(const node of [...view.childNodes])if(node!==toolbar)node.remove();
+   while(next.previousSibling)toolbar.before(next.parentNode.firstChild);
+   while(next.nextSibling)view.append(next.nextSibling);
+   if(toolbar.innerHTML!==next.innerHTML)lastMarkup=null;
+  }else $('#view').innerHTML=markup;
+ }else $('#view').innerHTML=markup;
  for(const el of $('#view').querySelectorAll('.plant-utilities'))if(utilities.includes(el.dataset.plant))el.open=true;
  if(focusTab)document.getElementById(focusTab)?.focus({preventScroll:true});
  for(const el of retained){const target=document.getElementById(el.id);if(target&&target.dataset.plant===el.dataset.plant)target.replaceWith(el);}

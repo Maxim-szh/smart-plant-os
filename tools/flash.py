@@ -46,7 +46,11 @@ def detect(port,profile,keep_rom=False):
     chip,_,mb=PROFILES[profile]
     after=('--after','no_reset') if keep_rom else ()
     result=tool('--chip',chip,'--port',port,*after,'flash_id',capture=True).stdout
-    if f'{mb}MB' not in result: raise ValueError(f'Размер flash не подтверждён как {mb}MB для {profile}. Проверьте маркировку платы.')
+    # esptool also lists PSRAM in Features. Only the flash_id result identifies flash.
+    sizes = [line.partition(':')[2].strip() for line in result.splitlines()
+             if line.strip().startswith('Detected flash size:')]
+    if sizes != [f'{mb}MB']:
+        raise ValueError(f'Размер flash не подтверждён как {mb}MB для {profile}. Проверьте маркировку платы.')
     result=tool('--chip',chip,'--port',port,*after,'read_mac',capture=True).stdout
     match=re.search(r'^MAC:\s*([0-9a-fA-F:]{17})',result,re.M)
     if not match: raise ValueError('Не удалось определить MAC платы')
