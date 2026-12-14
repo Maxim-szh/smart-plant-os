@@ -20,9 +20,9 @@ const {createPreview}=require('./helpers/home-server.cjs');
    if(pathname!=='/api/v1/nodes'||search!=='?view=garden')return route.continue();
    if(mode==='legacy')return route.fulfill({status:404,json:{error:{code:'not_found'}}});
    if(mode==='lost')return route.abort();
-   const online=mode==='online';
+   const online=mode!=='offline';
    const nodes=plants.map(p=>({device_id:p.device_id,plant_id:p.plant_id,room:p.room,display_name:p.name,
-    online,last_seen_at:null,garden:online?example:{...example,soil:{...example.soil,quality:'stale',
+    online,last_seen_at:null,garden:mode==='online'?example:{...example,soil:{...example.soil,quality:'stale',
      soil_index_pct:null,last_index_pct:52}}}));
    return route.fulfill({json:{schema_version:1,nodes}});
   });
@@ -35,11 +35,12 @@ const {createPreview}=require('./helpers/home-server.cjs');
    ['/nodes?view=garden','/plants','/reminders','/time']);
   const refresh=async()=>{calls.length=0;await page.evaluate(()=>SmartPlantApp.refresh(true));};
   await page.locator('#room-filter').focus();
-  for(mode of ['offline','lost','online']){
+  for(mode of ['stale','offline','lost','online']){
    await refresh();
    assert.deepEqual(calls,['/nodes?view=garden']);
    assert.equal(await page.evaluate(()=>document.activeElement.id),'room-filter');
    assert.equal((await card.innerText()).includes('последнее значение'),mode!=='online');
+   if(mode==='stale')assert.match(await card.innerText(),/Данные устарели/);
    assert.match(await card.getAttribute('aria-label'),mode==='lost'?/Связь не проверена/:mode==='offline'?/Нет связи/:/На связи/);
   }
   const detail=page.waitForResponse(r=>r.url().endsWith('/state'));
