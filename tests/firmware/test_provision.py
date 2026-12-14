@@ -27,11 +27,13 @@ class ProvisionTests(unittest.TestCase):
             access = json.loads((args.output / "access.json").read_text())
             self.assertEqual(len(access["admin_password"]), 64)
             self.assertEqual(access["home_wifi_ssid"], "Plant-WiFi")
-            self.assertEqual(access["setup_wifi_password"], "smartplantos")
+            self.assertRegex(access["setup_wifi_password"], r"^[0-9a-f]{20}$")
+            self.assertEqual(access["url"], "https://192.168.4.1/setup")
             self.assertEqual(stat.S_IMODE((args.output / "access.json").stat().st_mode), 0o600)
             with (args.output / "hub.csv").open() as source:
                 rows = {row["key"]: row["value"] for row in csv.DictReader(source)}
             self.assertEqual(rows["admin"], access["admin_password"])
+            self.assertEqual(rows["ap_pass"], access["setup_wifi_password"])
             self.assertEqual(rows["home_ssid"], "Plant-WiFi")
             self.assertEqual(rows["home_pass"], "example-pass")
             namespace = ""

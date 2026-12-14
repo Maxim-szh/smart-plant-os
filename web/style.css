@@ -158,6 +158,9 @@ button.row{width:100%;background:none;border-left:0;border-right:0;border-bottom
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:8px;overflow-x:auto}
 .tabs button{border:0;background:none;min-height:48px;padding:0 14px;font-weight:500;color:var(--mu);border-bottom:2px solid transparent;white-space:nowrap}
 .tabs button[aria-selected=true]{color:var(--tx);border-color:var(--pri);font-weight:600}
+@media(max-width:380px){
+ html[data-app] .tabs button{flex:1 1 auto;min-width:0;padding:4px;white-space:normal;overflow-wrap:anywhere;font-size:14px}
+}
 .grp{padding:16px 0;border-top:1px solid var(--border)}
 .grp:first-of-type{border-top:0}
 .grp h2{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);margin-bottom:10px}

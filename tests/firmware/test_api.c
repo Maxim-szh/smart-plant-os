@@ -75,6 +75,51 @@ static void request(const char *method, const char *resource, const char *body) 
     status = 0;
     sp_api_handle(&api, &r);
 }
+static cJSON *registry(bool garden) {
+    sp_api_request_t r = {.id = ++calls, .method = "GET"};
+    strcpy(r.path, garden ? "/api/v1/nodes?view=garden" : "/api/v1/nodes");
+    unsigned before = radio_sends;
+    status = 0;
+    sp_api_handle(&api, &r);
+    assert(status == 200 && before == radio_sends);
+    cJSON *nodes = cJSON_GetObjectItem(response, "nodes");
+    assert(cJSON_GetArraySize(nodes) == (int)api.count);
+    return cJSON_GetObjectItem(cJSON_GetArrayItem(nodes, 0), "garden");
+}
+static void check_garden(void) {
+    sp_api_node_t original = api.nodes[0];
+    sp_api_node_t *n = &api.nodes[0];
+    n->hardware_known = true;
+    n->hardware_flags = 1;
+    n->registry.state.value[10] = SP_Q_OK;
+    n->registry.state.value[9] = 52;
+    n->registry.state.value[15] = 0;
+    assert(!registry(false));
+    api.count = SP_PEER_MAX;
+    for (unsigned i = 1; i < api.count; ++i) {
+        api.nodes[i] = *n;
+        api.nodes[i].device[5] = i + 1;
+    }
+    cJSON *soil = cJSON_GetObjectItem(registry(true), "soil");
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(soil, "soil_index_pct")) == 52);
+    char *json = cJSON_PrintUnformatted(response);
+    assert(json && strlen(json) < SP_API_REPLY_MAX);
+    free(json);
+    fixture("Registry");
+    api.count = 1;
+    n->registry.state.value[15] = 31000;
+    soil = cJSON_GetObjectItem(registry(true), "soil");
+    assert(cJSON_IsNull(cJSON_GetObjectItem(soil, "soil_index_pct")));
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(soil, "last_index_pct")) == 52);
+    n->registry.state.value[15] = 0;
+    api.now += 120000;
+    soil = cJSON_GetObjectItem(registry(true), "soil");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(soil, "quality")), "stale"));
+    api.now -= 120000;
+    n->hardware_flags |= 4;
+    assert(!registry(true));
+    *n = original;
+}
 static bool temperature(void *ctx, uint64_t now, sp_measurement_t *out) {
     (void)ctx;
     *out = (sp_measurement_t){.quality = SP_Q_OK, .milli_value = -12500, .sampled_ms = now};
@@ -111,6 +156,7 @@ int main(void) {
                            .load_care_pause = load_pause,
                            .save_care_pause = save_pause};
     sp_api_tick(&api, 5000, SP_MIN_EPOCH_MS + 5000);
+    assert(cJSON_IsNull(cJSON_GetObjectItem(registry(true), "soil")));
     request("GET", "state", NULL);
     assert(status == 503);
     fixture("Error");
@@ -125,6 +171,7 @@ int main(void) {
     request("GET", "state", NULL);
     assert(status == 200);
     fixture("State");
+    check_garden();
     request("GET", "device", NULL);
     assert(status == 200);
     fixture("Device");

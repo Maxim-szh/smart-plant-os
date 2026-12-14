@@ -74,11 +74,13 @@ def generate(args):
                 .sign(private, hashes.SHA256()))
             cert.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
             key.write_bytes(private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()))
-            web = {"admin": secrets.token_hex(32), "ap_pass": "smartplantos",
+            ap_pass = "smartplantos" if getattr(args, "legacy_ap", False) else secrets.token_hex(10)
+            web = {"admin": secrets.token_hex(32), "ap_pass": ap_pass,
                    "cert": cert.read_text(encoding="utf-8"), "key": key.read_text(encoding="utf-8")}
             fingerprint = "SHA256 Fingerprint=" + ":".join(f"{b:02X}" for b in certificate.fingerprint(hashes.SHA256()))
             with (args.output / "access.json").open("x", encoding="utf-8") as access:
-                json.dump({"setup_wifi": "SmartPlantOS", "url": "http://192.168.4.1/setup",
+                scheme = getattr(args, "web_scheme", "https")
+                json.dump({"setup_wifi": "SmartPlantOS", "url": f"{scheme}://192.168.4.1/setup",
                            "setup_wifi_password": web["ap_pass"], "admin_password": web["admin"],
                            "home_wifi_ssid": wifi_ssid or None, "certificate_sha256": fingerprint}, access, indent=2)
         pmk = secrets.token_bytes(16)

@@ -5,7 +5,7 @@
 #include <stdint.h>
 #define SP_TRUSTED_MAX 8u
 #define SP_TEMP_MAX 8u
-#define SP_BROWSER_COOKIE_SECONDS 31536000u
+#define SP_BROWSER_COOKIE_SECONDS 2592000u
 /* Persistent grants contain only a digest; browser secrets are never stored here. */
 typedef struct {
     char id[17], name[49];

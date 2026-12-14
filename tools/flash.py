@@ -140,12 +140,15 @@ def fresh_hub(port,profile,bundle):
     chip=PROFILES[profile][0];mac=detect(port,profile);require_blank_nvs(port,chip)
     sys.path.insert(0,str(ROOT/'tools'));import provision
     output=ROOT/'secrets'/f'hub-{uuid.uuid4().hex[:12]}'
-    provision.generate(argparse.Namespace(hub_mac=provision.mac(mac),node_mac=[],pins=None,country='01',channel=6,wifi_ssid='',wifi_password='',web=True,output=output))
+    manifest=json.loads((Path(bundle)/'manifest.json').read_text(encoding="utf-8"))
+    scheme=manifest.get('web_scheme','http')
+    if scheme not in ('http','https'):raise ValueError('Неизвестный протокол Hub')
+    provision.generate(argparse.Namespace(hub_mac=provision.mac(mac),node_mac=[],pins=None,country='01',channel=6,wifi_ssid='',wifi_password='',web=True,web_scheme=scheme,legacy_ap='web_scheme' not in manifest,output=output))
     nvs_generate(output/'hub.csv',output/'hub.nvs.bin',bundle)
     files=load_bundle(bundle,profile)
     if input(f'Первичная установка нового Hub {mac}. Введите INSTALL: ').strip()!='INSTALL': print('Отменено. Плата не изменена.');return
     tool('--chip',chip,'--port',port,'write_flash','0x0',files['bootloader'],'0x8000',files['partition_table'],*initial_ota_args(files),'0x30000',files['app'],'0x9000',output/'hub.nvs.bin')
-    print(f'Готово. Подключитесь к SmartPlantOS и откройте http://192.168.4.1/setup\nПароль точки и ключ администратора: {output/"access.json"}')
+    print(f'Готово. Подключитесь к SmartPlantOS и откройте {scheme}://192.168.4.1/setup\nПароль точки и ключ администратора в {output/"access.json"}')
 
 def update(port,profile,bundle):
     chip=PROFILES[profile][0];detect(port,profile,keep_rom=True);files=load_bundle(bundle,profile)
@@ -236,7 +239,7 @@ def setup_ap(port):
         time.sleep(0.2);connection.write(b'\nsetup-ap\n');deadline=time.monotonic()+8
         while time.monotonic()<deadline:
             line=connection.readline().decode('utf-8',errors='replace').strip()
-            if line.startswith('OK setup-ap'):print('Точка SmartPlantOS открыта. Пароль smartplantos. Окно восстановления — 5 минут.');return
+            if line.startswith('OK setup-ap'):print('Точка SmartPlantOS открыта на 5 минут. Пароль в access.json.');return
             if line.startswith('ERR setup-ap'):raise ValueError(line)
     raise ValueError('Нет ответа. Дождитесь загрузки Hub или обновите прошивку с поддержкой setup-ap.')
 

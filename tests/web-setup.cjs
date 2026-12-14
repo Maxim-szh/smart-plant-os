@@ -17,7 +17,7 @@ const fs=require('node:fs');const assert=require('node:assert/strict');
    if(path==='/setup')return route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"},body:fs.readFileSync('web/setup.html','utf8')});
    if(path==='/setup.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync('web/setup.js','utf8')});
    let data={},code=200;
-   if(path==='/api/v1/session'&&request.method()==='POST'){logins++;assert.equal(request.postDataJSON().password,'a'.repeat(64));data={token:'test-token',expires_in:900};}
+   if(path==='/api/v1/session'&&request.method()==='POST'){logins++;assert.equal(request.postDataJSON().remember,false);assert.equal(request.postDataJSON().password,'a'.repeat(64));data={token:'test-token',expires_in:900};}
    else if(path.startsWith('/api/v1/')) {
     if(!request.headers().authorization)return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({error:{message:'unauthorized'}})});
     assert.equal(request.headers().authorization,'Bearer test-token');
@@ -71,6 +71,9 @@ const fs=require('node:fs');const assert=require('node:assert/strict');
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(!process.env.SP_NO_SCREENSHOTS)await page.screenshot({path:'/tmp/smartplant-plants-mobile.png',fullPage:true});
+  await page.goto('http://smartplant.test/setup');
+  await page.locator('#remember-browser:disabled').waitFor({state:'attached'});
+  await page.evaluate(()=>SPApi.login('a'.repeat(64),true));
   console.log('PASS: CSP rendering, private access file import, session, single Wi-Fi request, failed connection status, pairing import, mobile layout, logout');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

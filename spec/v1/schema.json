@@ -1207,6 +1207,7 @@
         "nodes"
       ],
       "properties": {
+        "demo_available": {"type": "boolean"},
         "schema_version": {
           "const": 1
         },
@@ -1235,6 +1236,17 @@
               },
               "report_interval_ms": {"type":"integer","minimum":1000,"maximum":86400000},
               "report_age_ms": {"type":"integer","minimum":0},
+              "garden": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["hardware_known", "soil_configured", "service_phase", "soil"],
+                "properties": {
+                  "hardware_known": {"type": "boolean"},
+                  "soil_configured": {"type": "boolean"},
+                  "service_phase": {"enum": ["inactive", "active", "pending", "unverified", null]},
+                  "soil": {"anyOf": [{"$ref": "#/$defs/State/properties/soil"}, {"type": "null"}]}
+                }
+              },
               "last_seen_at": {
                 "$ref": "#/$defs/timestamp"
               },

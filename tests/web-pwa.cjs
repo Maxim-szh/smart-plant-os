@@ -9,7 +9,7 @@ const {createPreview}=require('./helpers/home-server.cjs');
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'light',reducedMotion:'reduce'}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(url);await page.locator('.home-plant').first().waitFor();await page.evaluate(()=>document.fonts.ready);
+  await page.goto(url);await page.locator('.home-plant').first().waitFor();await page.evaluate(()=>Promise.all([document.fonts.ready,SmartPlantApp.refresh(true)]));
   const nav=async view=>page.locator(`${await page.evaluate(()=>innerWidth)>=1000?'#rail':'#tabbar'} [data-view=${view}]`).click();
   assert((await page.locator('.home-plant').first().innerText()).includes('Растение 1'));
   assert.equal(await page.locator('#view [data-action=diary],.plant-utilities').count(),0);

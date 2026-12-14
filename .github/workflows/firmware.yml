@@ -55,18 +55,17 @@ jobs:
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
+          # Disposable verification key. Never distribute builds tied to this key.
+          python tools/ota_key.py
           python - <<'PYCODE'
           from tools.install import build
           from tools.package_firmware import package
+          import subprocess, sys
           profile = "${{ matrix.profile }}"
           _, path = build("${{ matrix.project }}", "${{ matrix.chip }}", None if profile == "c3" else profile)
           package(path, "firmware/${{ matrix.project }}/build/usb-package-${{ matrix.profile }}", profile)
+          subprocess.run([sys.executable, "tests/firmware/test_signed_image.py", path], check=True)
           PYCODE
-      - uses: actions/upload-artifact@v4
-        with:
-          name: usb-package-${{ matrix.profile }}
-          path: firmware/${{ matrix.project }}/build/usb-package-${{ matrix.profile }}/
-          retention-days: 14
 
   setup-browser:
     runs-on: ubuntu-latest

@@ -1,5 +1,10 @@
 'use strict';
 const $ = selector => document.querySelector(selector);
+if(location.protocol!=='https:'){
+ const option=$('#remember-browser');
+ option.disabled=true;
+ option.parentElement.querySelector('span').textContent='HTTP не шифрует ключ. Доступ на 15 минут. Используйте HTTPS.';
+}
 let token = '', timer = null, busy = false, pendingSsid = null, changingWifi = false;
 const viaSetupAP = location.hostname === '192.168.4.1';
 const phase = {idle:'Домашняя сеть ещё не настроена',connecting:'Проверяем новую сеть…',connected:'Подключено',failed:'Новая сеть недоступна. Прежняя конфигурация сохранена.',storage_error:'Не удалось сохранить настройки. Прежняя конфигурация восстановлена.'};
@@ -73,7 +78,7 @@ $('#access-file').onchange = async () => {
 };
 $('#login-form').onsubmit = e => {e.preventDefault();action($('#login-button'), async () => {
   const password = $('#admin').value; $('#admin').value = '';
-  token = (await request('/session','POST',{password,remember:$('#remember-browser').checked,device_name:window.SPApi.browserName()})).token||'cookie'; session();message('Устройство подтверждено. Проверяем настройки сети…');await refresh();
+  token = (await request('/session','POST',{password,remember:location.protocol==='https:'&&$('#remember-browser').checked,device_name:window.SPApi.browserName()})).token||'cookie'; session();message('Устройство подтверждено. Проверяем настройки сети…');await refresh();
 });};
 $('#wifi-form').onsubmit = e => {e.preventDefault();action($('#wifi-button'), async () => {
   const ssid = $('#ssid').value, password = $('#wifi-password').value;

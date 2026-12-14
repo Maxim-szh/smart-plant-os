@@ -61,7 +61,7 @@ void sp_sessions_init(sp_sessions_t *s, const char *owner, sp_sessions_io_t io) 
         s->store.version = 1;
         memcpy(s->store.owner, owner_digest, 32);
     }
-    s->persistent_ready = result >= 0;
+    s->persistent_ready = io.load && io.save && result >= 0;
 }
 const sp_browser_grant_t *sp_sessions_grant(const sp_sessions_t *s, unsigned slot) {
     return slot < SP_TRUSTED_MAX                 ? &s->store.grants[slot]
@@ -160,10 +160,10 @@ bool sp_sessions_revoke(sp_sessions_t *s, unsigned slot) {
 bool sp_sessions_clear(sp_sessions_t *s) {
     sp_browser_store_t changed = s->store;
     memset(changed.grants, 0, sizeof(changed.grants));
-    if (!s->io.save || !s->io.save(s->io.ctx, &changed, sizeof(changed)))
+    if (s->io.save && !s->io.save(s->io.ctx, &changed, sizeof(changed)))
         return false;
     s->store = changed;
-    s->persistent_ready = true;
+    s->persistent_ready = s->io.load && s->io.save;
     memset(s->temporary, 0, sizeof(s->temporary));
     memset(s->until, 0, sizeof(s->until));
     return true;

@@ -237,6 +237,8 @@ static bool finish_local(void) {
     if (handle) {
         esp_ota_handle_t h = handle;
         handle = 0;
+        /* Signed-on-update is required by both projects. IDF verifies the
+           signature here on the target, before recording or selecting it. */
         if (esp_ota_end(h) != ESP_OK)
             return false;
         if (!save_record())

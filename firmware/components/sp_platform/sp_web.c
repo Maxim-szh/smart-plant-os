@@ -32,10 +32,12 @@ extern const uint8_t api_js_start[] asm("_binary_api_js_start");
 extern const uint8_t api_js_end[] asm("_binary_api_js_end");
 extern const uint8_t style_start[] asm("_binary_style_css_start");
 extern const uint8_t style_end[] asm("_binary_style_css_end");
+#ifdef CONFIG_SP_WEB_DEMO
 extern const uint8_t demo_start[] asm("_binary_demo_html_start");
 extern const uint8_t demo_end[] asm("_binary_demo_html_end");
 extern const uint8_t demo_js_start[] asm("_binary_demo_js_start");
 extern const uint8_t demo_js_end[] asm("_binary_demo_js_end");
+#endif
 extern const uint8_t updates_start[] asm("_binary_updates_js_start");
 extern const uint8_t updates_end[] asm("_binary_updates_js_end");
 extern const uint8_t system_js_start[] asm("_binary_system_js_start");
@@ -103,12 +105,16 @@ static esp_err_t send_asset(httpd_req_t *r, const uint8_t *data, size_t size) {
         sp_http_etag_matches(condition, tag)) {
         /* IDF 5.3 resp_send always emits Content-Length: 0, invalid for a
            non-empty cached representation. Send a body-free 304 without CL. */
+        bool demo = false;
+#ifdef CONFIG_SP_WEB_DEMO
+        demo = data == demo_start;
+#endif
         char header[512];
         int n = snprintf(
             header, sizeof(header),
             "HTTP/1.1 304 Not Modified\r\nCache-Control: public, no-cache\r\nETag: %s\r\nVary: "
             "Accept-Encoding\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: %s\r\n\r\n",
-            tag, asset_csp(data == demo_start));
+            tag, asset_csp(demo));
         if (n < 0 || (size_t)n >= sizeof(header))
             return ESP_FAIL;
         for (size_t sent = 0; sent < (size_t)n;) {
@@ -182,13 +188,17 @@ bool sp_web_ap(unsigned channel) {
     if (nvs_open("web", NVS_READONLY, &h) != ESP_OK)
         return false;
     char *admin = setting(h, "admin");
+    size_t ap_size = 0;
+    bool legacy = nvs_get_str(h, "ap_pass", NULL, &ap_size) == ESP_ERR_NVS_NOT_FOUND;
+    char *ap_pass = legacy ? NULL : setting(h, "ap_pass");
     nvs_close(h);
     size_t admin_len = admin ? strlen(admin) : 0;
-    bool valid = admin && (admin_len == 32 || admin_len == 64);
+    bool valid = admin && (admin_len == 32 || admin_len == 64) &&
+                 (legacy || (ap_pass && strlen(ap_pass) >= 8 && strlen(ap_pass) <= 63));
     if (valid) {
         wifi_config_t c = {0};
         snprintf((char *)c.ap.ssid, sizeof(c.ap.ssid), "SmartPlantOS");
-        snprintf((char *)c.ap.password, sizeof(c.ap.password), "%s", SP_SETUP_AP_PASSWORD);
+        snprintf((char *)c.ap.password, sizeof(c.ap.password), "%s", ap_pass ? ap_pass : SP_SETUP_AP_PASSWORD);
         c.ap.channel = channel;
         c.ap.max_connection = 3;
         c.ap.authmode = WIFI_AUTH_WPA2_PSK;
@@ -198,6 +208,7 @@ bool sp_web_ap(unsigned channel) {
             snprintf(password, sizeof(password), "%s", admin);
     }
     free(admin);
+    free(ap_pass);
     if (!valid)
         (void)esp_wifi_set_mode(WIFI_MODE_STA);
     return valid;
@@ -261,6 +272,8 @@ static bool home_interface(httpd_req_t *r) {
 #endif
     return false;
 }
+#ifndef CONFIG_SP_WEB_LOCAL_HTTP
+/* Never accept a grant previously sent over plain HTTP, including via Bearer. */
 static int browser_load(void *ctx, void *out, size_t size) {
     (void)ctx;
     nvs_handle_t h;
@@ -270,7 +283,7 @@ static int browser_load(void *ctx, void *out, size_t size) {
     if (e != ESP_OK)
         return -1;
     size_t n = size;
-    e = nvs_get_blob(h, "state_v1", out, &n);
+    e = nvs_get_blob(h, "tls_v2", out, &n);
     nvs_close(h);
     return e == ESP_ERR_NVS_NOT_FOUND ? 0 : e == ESP_OK && n == size ? 1 : -1;
 }
@@ -279,10 +292,11 @@ static bool browser_save(void *ctx, const void *data, size_t size) {
     nvs_handle_t h;
     if (nvs_open("web_access", NVS_READWRITE, &h) != ESP_OK)
         return false;
-    bool ok = nvs_set_blob(h, "state_v1", data, size) == ESP_OK && nvs_commit(h) == ESP_OK;
+    bool ok = nvs_set_blob(h, "tls_v2", data, size) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
     return ok;
 }
+#endif
 static void browser_random(void *ctx, void *out, size_t size) {
     (void)ctx;
     esp_fill_random(out, size);
@@ -402,7 +416,8 @@ static esp_err_t handle(httpd_req_t *r) {
     httpd_resp_set_hdr(r, "X-Content-Type-Options", "nosniff");
     bool demo_request = r->method == HTTP_GET && (!strcmp(r->uri, "/demo") || !strcmp(r->uri, "/demo.html"));
     httpd_resp_set_hdr(r, "Content-Security-Policy", asset_csp(demo_request));
-    if (r->method == HTTP_GET && (!strcmp(r->uri, "/demo") || !strcmp(r->uri, "/demo.html"))) {
+#ifdef CONFIG_SP_WEB_DEMO
+    if (demo_request) {
         httpd_resp_set_type(r, "text/html; charset=utf-8");
         return send_asset(r, demo_start, demo_end - demo_start);
     }
@@ -410,6 +425,10 @@ static esp_err_t handle(httpd_req_t *r) {
         httpd_resp_set_type(r, "application/javascript; charset=utf-8");
         return send_asset(r, demo_js_start, demo_js_end - demo_js_start);
     }
+#else
+    if (demo_request || !strcmp(r->uri, "/demo.js"))
+        return fail(r, 404, "not_found");
+#endif
     if (r->method == HTTP_GET && !strcmp(r->uri, "/api.js")) {
         httpd_resp_set_type(r, "application/javascript; charset=utf-8");
         return send_asset(r, api_js_start, api_js_end - api_js_start);
@@ -551,6 +570,9 @@ static esp_err_t handle(httpd_req_t *r) {
         const cJSON *remember_item = cJSON_GetObjectItemCaseSensitive(j, "remember"),
                     *name_item = cJSON_GetObjectItemCaseSensitive(j, "device_name");
         bool remember = cJSON_IsTrue(remember_item);
+#ifdef CONFIG_SP_WEB_LOCAL_HTTP
+        remember = false;
+#endif
         const char *name = name_item ? cJSON_GetStringValue(name_item) : "Мой браузер";
         bool fields = cJSON_IsObject(j) &&
                       cJSON_GetArraySize(j) == 1 + (remember_item ? 1 : 0) + (name_item ? 1 : 0) &&
@@ -637,9 +659,12 @@ static esp_err_t handle(httpd_req_t *r) {
 bool sp_web_start(void) {
     if (!password[0])
         return false;
-    sp_sessions_init(
-        &sessions, password,
-        (sp_sessions_io_t){.load = browser_load, .save = browser_save, .random = browser_random});
+    sp_sessions_io_t io = {.random = browser_random};
+#ifndef CONFIG_SP_WEB_LOCAL_HTTP
+    io.load = browser_load;
+    io.save = browser_save;
+#endif
+    sp_sessions_init(&sessions, password, io);
     nvs_handle_t h;
     if (nvs_open("web", NVS_READONLY, &h) != ESP_OK)
         return false;

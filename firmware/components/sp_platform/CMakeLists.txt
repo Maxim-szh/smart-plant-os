@@ -30,8 +30,11 @@ if(IDF_TARGET STREQUAL "esp32s3")
   target_add_binary_data(${COMPONENT_LIB} "../../../web/apple-touch-icon.png" BINARY)
 
   target_add_binary_data(${COMPONENT_LIB} "../../../web/style.css" BINARY)
-  target_add_binary_data(${COMPONENT_LIB} "../../../web/demo.html" BINARY)
-  target_add_binary_data(${COMPONENT_LIB} "../../../web/demo.js" BINARY)
+  if(CONFIG_SP_WEB_DEMO)
+    target_add_binary_data(${COMPONENT_LIB} "../../../web/demo.html" BINARY)
+    target_add_binary_data(${COMPONENT_LIB} "../../../web/demo.js" BINARY)
+    set(SP_DEMO_ARG --demo)
+  endif()
 endif()
 
 if(IDF_TARGET STREQUAL "esp32s3")
@@ -41,7 +44,7 @@ if(IDF_TARGET STREQUAL "esp32s3")
     COMMAND "${PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/build_web_assets.py"
       --web "${CMAKE_CURRENT_SOURCE_DIR}/../../../web"
       --cmake "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
-      --source "${CMAKE_CURRENT_SOURCE_DIR}/sp_web.c" --output "${SP_ASSET_HEADER}"
+      --source "${CMAKE_CURRENT_SOURCE_DIR}/sp_web.c" --output "${SP_ASSET_HEADER}" ${SP_DEMO_ARG}
     DEPENDS ${SP_WEB_INPUTS} "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/build_web_assets.py"
       "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt" "${CMAKE_CURRENT_SOURCE_DIR}/sp_web.c"
     VERBATIM)
