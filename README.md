@@ -25,7 +25,7 @@
 
 1. Проверьте маркировку модуля. Для **N8R2** выберите `n8r2` (8 МБ flash, 2 МБ PSRAM), для **N16R8** — `n16r8` (16 МБ flash, 8 МБ PSRAM). Подключите S3 без насоса и других нагрузок.
 2. В корне проекта установите зависимости и запустите USB-мастер.
-
+ 
    ```sh
    python3 -m pip install -r tools/requirements-flash.txt
    python3 tools/flash.py
