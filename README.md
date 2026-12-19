@@ -30,7 +30,7 @@
    python3 -m pip install -r tools/requirements-flash.txt
    python3 tools/flash.py
    ```
- 
+  
    На Windows используйте `py -3` вместо `python3`. Также доступны `flash.cmd` и `./flash.sh`.
 
 3. Выберите **«Первая установка Hub»** только для платы с пустой NVS. Мастер покажет путь к приватному файлу `secrets/hub-…/access.json`. Сохраните его в безопасном месте.
